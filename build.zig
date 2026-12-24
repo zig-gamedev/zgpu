@@ -103,7 +103,7 @@ pub fn build(b: *std.Build) void {
 
     const options_module = options_step.createModule();
 
-    _ = b.addModule("root", .{
+    const zgpu = b.addModule("root", .{
         .root_source_file = b.path("src/zgpu.zig"),
         .imports = &.{
             .{ .name = "zgpu_options", .module = options_module },
@@ -163,11 +163,26 @@ pub fn build(b: *std.Build) void {
     addLibraryPathsTo(tests);
     b.installArtifact(tests);
 
+    const context_check = b.addObject(.{
+        .name = "zgpu-context-check",
+        .use_llvm = true,
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/compile_test.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{.{ .name = "zgpu", .module = zgpu }},
+        }),
+    });
+    _ = context_check.getEmittedBin();
+    const check_step = b.step("check", "Compile graphics context methods without linking or running them");
+    check_step.dependOn(&context_check.step);
+    test_step.dependOn(check_step);
     test_step.dependOn(&b.addRunArtifact(tests).step);
 }
 
 pub fn linkSystemDeps(b: *std.Build, compile_step: *std.Build.Step.Compile) void {
-    switch (compile_step.rootModuleTarget().os.tag) {
+    const target = compile_step.rootModuleTarget();
+    switch (target.os.tag) {
         .windows => {
             if (b.lazyDependency("system_sdk", .{})) |system_sdk| {
                 compile_step.root_module.addLibraryPath(system_sdk.path("windows/lib/x86_64-windows-gnu"));
@@ -182,11 +197,22 @@ pub fn linkSystemDeps(b: *std.Build, compile_step: *std.Build.Step.Compile) void
             }
             compile_step.root_module.linkSystemLibrary("objc", .{});
             compile_step.root_module.linkFramework("Metal", .{});
+            compile_step.root_module.linkFramework("CoreFoundation", .{});
             compile_step.root_module.linkFramework("CoreGraphics", .{});
             compile_step.root_module.linkFramework("Foundation", .{});
             compile_step.root_module.linkFramework("IOKit", .{});
             compile_step.root_module.linkFramework("IOSurface", .{});
             compile_step.root_module.linkFramework("QuartzCore", .{});
+        },
+        .linux => {
+            if (b.lazyDependency("system_sdk", .{})) |system_sdk| {
+                const lib_dir = if (target.cpu.arch.isX86())
+                    "linux/lib/x86_64-linux-gnu"
+                else
+                    "linux/lib/aarch64-linux-gnu";
+                compile_step.root_module.addLibraryPath(system_sdk.path(lib_dir));
+            }
+            compile_step.root_module.linkSystemLibrary("X11", .{});
         },
         else => {},
     }

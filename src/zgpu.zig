@@ -1638,7 +1638,7 @@ fn createSurfaceForWindow(instance: wgpu.Instance, window_provider: WindowProvid
         .windows => SurfaceDescriptor{
             .windows_hwnd = .{
                 .label = "basic surface",
-                .hinstance = std.os.windows.kernel32.GetModuleHandleW(null).?,
+                .hinstance = std.os.windows.peb().ImageBaseAddress,
                 .hwnd = window_provider.getWin32Window().?,
             },
         },
@@ -1757,31 +1757,31 @@ const objc = struct {
 };
 
 fn msgSend(obj: anytype, sel_name: [:0]const u8, args: anytype, comptime ReturnType: type) ReturnType {
-    const args_meta = @typeInfo(@TypeOf(args)).@"struct".fields;
+    const arg_types = @typeInfo(@TypeOf(args)).@"struct".field_types;
 
-    const FnType = switch (args_meta.len) {
+    const FnType = switch (arg_types.len) {
         0 => *const fn (@TypeOf(obj), objc.SEL) callconv(.c) ReturnType,
-        1 => *const fn (@TypeOf(obj), objc.SEL, args_meta[0].type) callconv(.c) ReturnType,
+        1 => *const fn (@TypeOf(obj), objc.SEL, arg_types[0]) callconv(.c) ReturnType,
         2 => *const fn (
             @TypeOf(obj),
             objc.SEL,
-            args_meta[0].type,
-            args_meta[1].type,
+            arg_types[0],
+            arg_types[1],
         ) callconv(.c) ReturnType,
         3 => *const fn (
             @TypeOf(obj),
             objc.SEL,
-            args_meta[0].type,
-            args_meta[1].type,
-            args_meta[2].type,
+            arg_types[0],
+            arg_types[1],
+            arg_types[2],
         ) callconv(.c) ReturnType,
         4 => *const fn (
             @TypeOf(obj),
             objc.SEL,
-            args_meta[0].type,
-            args_meta[1].type,
-            args_meta[2].type,
-            args_meta[3].type,
+            arg_types[0],
+            arg_types[1],
+            arg_types[2],
+            arg_types[3],
         ) callconv(.c) ReturnType,
         else => @compileError("[zgpu] Unsupported number of args"),
     };
@@ -1808,7 +1808,7 @@ fn logUnhandledError(
     }
 
     // Exit the process for easier debugging.
-    if (@import("builtin").mode == .Debug)
+    if (@import("builtin").mode == .debug)
         std.process.exit(1);
 }
 
